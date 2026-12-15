@@ -47,8 +47,22 @@ actual suspend fun chooseCSV(): PickedCSV? = apiJson.decodeFromString<PickedCSV>
 
 actual suspend fun chooseNativeBill(format:String): PickedAlipay? = apiJson.decodeFromString<PickedAlipay>(selectCSV(true,format=="wechat").await().toString()).takeIf { it.name.isNotEmpty() }
 
-internal actual val loginClient:String = "web"
-internal actual fun loginProof() = LoginProof("", "")
+private fun embeddedLogin(): Boolean = js("new URLSearchParams(window.location.search).get('portal') === 'lework'")
+internal actual val loginClient:String = if (embeddedLogin()) "lework" else "web"
+
+private fun createProof(): Promise<JsString> = js("""
+(async () => {
+    const b64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+    const verifier = b64(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return verifier + '.' + b64(new Uint8Array(hash));
+})()
+""")
+internal actual suspend fun loginProof(): LoginProof {
+    if (loginClient != "lework") return LoginProof("", "")
+    val proof = createProof().await().toString()
+    return LoginProof(proof.substringBefore('.'), proof.substringAfter('.'))
+}
 private fun navigateLogin(url:String):Unit = js("window.location.assign(url)")
 internal actual suspend fun openLoginURL(url:String) {navigateLogin(url)}
 internal actual suspend fun returnToApplication() { }

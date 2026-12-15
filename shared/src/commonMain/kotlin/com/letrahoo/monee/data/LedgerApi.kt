@@ -5,6 +5,9 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
@@ -18,7 +21,7 @@ internal expect suspend fun discoverConnection(client: HttpClient): Connection
 expect suspend fun chooseCSV(): PickedCSV?
 expect suspend fun chooseNativeBill(format:String): PickedAlipay?
 internal expect val loginClient: String
-internal expect fun loginProof(): LoginProof
+internal expect suspend fun loginProof(): LoginProof
 internal expect suspend fun openLoginURL(url:String)
 internal expect suspend fun returnToApplication()
 internal expect fun isPlatformNetworkFailure(cause: Throwable): Boolean
@@ -106,6 +109,35 @@ class LedgerApi {
         val flow=apiJson.decodeFromString<LoginFlow>(request("auth/start",HttpMethod.Post,apiJson.encodeToString(LoginStart(provider,loginClient,proof.challenge,intent))))
         val base=connection?.baseUrl ?: throw LedgerException("本地连接已失效")
         if (!flow.url.startsWith(base+"/auth/begin?ticket=")) throw LedgerException("无效的登录地址")
+        if (loginClient == "lework") {
+            val poll = apiJson.encodeToString(LoginPoll(flow.id, proof.verifier))
+            var done = false
+            try {
+                if (!Regex("[A-Za-z0-9_-]{43}").matches(flow.url.removePrefix(base+"/auth/begin?ticket="))) {
+                    throw LedgerException("无效的登录地址")
+                }
+                openLoginURL(flow.url)
+                withTimeout(600_000) {
+                    while (true) {
+                        delay(1500)
+                        val result = apiJson.decodeFromString<LoginResult>(request("auth/lework/poll", HttpMethod.Post, poll))
+                        when (result.status) {
+                            "pending" -> continue
+                            "complete" -> { done = true; break }
+                            else -> throw LedgerException("登录已取消或验证失败，请重试")
+                        }
+                    }
+                }
+            } finally {
+                if (!done) withContext(NonCancellable) {
+                    withTimeoutOrNull(2500) {
+                        try { request("auth/lework/cancel", HttpMethod.Post, poll) }
+                        catch (_: LedgerException) { /* An unreachable flow also expires on the server. */ }
+                    }
+                }
+            }
+            return
+        }
         openLoginURL(flow.url)
         if(loginClient=="desktop") withTimeout(600_000) {
             while(true) {

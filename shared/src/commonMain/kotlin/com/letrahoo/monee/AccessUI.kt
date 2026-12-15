@@ -67,17 +67,20 @@ fun App() {
         catch(e:Exception){actionError=e.message ?: "退出登录失败，请重试"}
         finally{loggingOut=false;busy=false}
     }}
-    fun login(provider:String){loginJob=scope.launch {
-        busy=true;actionError=null
-        try {
-            if(auth?.user!=null)api.logout()
-            auth=null;managing=false
-            api.login(provider);refresh++
-        }catch(e:TimeoutCancellationException){actionError="登录等待已超时，请重新发起"}
-        catch(e:CancellationException){throw e}
-        catch(e:Exception){actionError=e.message ?: "登录失败，请重试"}
-        finally{busy=false}
-    }}
+    fun login(provider:String){
+        if (busy || loginJob?.isActive == true) return
+        loginJob=scope.launch {
+            busy=true;actionError=null
+            try {
+                if(auth?.user!=null)api.logout()
+                auth=null;managing=false
+                api.login(provider);refresh++
+            }catch(e:TimeoutCancellationException){actionError="登录等待已超时，请重新发起"}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){actionError=e.message ?: "登录失败，请重试"}
+            finally{busy=false}
+        }
+    }
     val user=auth?.user
     MaterialTheme(colors=lightColors(primary=Pine,background=Color(0xFFF6F7F2),onBackground=Ink,onSurface=Ink),
         typography=Typography(defaultFontFamily=FontFamily(Font(Res.font.noto_sans_sc)))) {
@@ -105,7 +108,14 @@ fun App() {
                         if(auth==null&&connectionError==null&&!busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                         connectionError?.let{Text(it,color=MaterialTheme.colors.error)}
                         actionError?.let{Text(it,color=MaterialTheme.colors.error)}
-                        if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text(if(loggingOut)"正在退出登录…"else"请在浏览器中完成登录。",fontSize=13.sp)}
+                        if(busy){
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(when {
+                                loggingOut -> "正在退出登录…"
+                                loginClient == "lework" -> "请在系统浏览器验证身份后返回这里。若登录页无法打开，请检查家庭网络或系统 VPN。"
+                                else -> "请在浏览器中完成登录。"
+                            },fontSize=13.sp)
+                        }
                         listOf("google","github").forEach {provider->
                             val enabled=auth?.providers?.any{it.id==provider&&it.enabled}==true
                             OutlinedButton(onClick={login(provider)},enabled=enabled&&!busy&&connectionError==null,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(12.dp)){
@@ -116,12 +126,16 @@ fun App() {
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             if(connectionError!=null) TextButton(onClick={api.reconnect();refresh++},enabled=!busy){Text("重试")}
                             if(user!=null)TextButton(onClick=::logout,enabled=!busy){Text("退出登录")}
-                            if(busy&&loginJob!=null)TextButton(onClick={loginJob?.cancel();loginJob=null;busy=false;refresh++}){Text("取消等待")}
+                            if(busy&&loginJob!=null)TextButton(onClick={loginJob?.cancel();loginJob=null;refresh++}){Text("取消等待")}
                         }
                     }
                 }
                 TextButton(onClick={showPrivacy=!showPrivacy}){Text("数据与隐私")}
-                if(showPrivacy) Text("账本保存在这台设备，尚未云端同步。只有获授权的成员可以访问对应账本。",fontSize=12.sp,color=Muted)
+                if(showPrivacy) Text(
+                    if (loginClient == "lework") "账本由 Monee 服务保存，只有获授权的成员可以访问。关闭窗口后需重新登录。"
+                    else "账本保存在这台设备，尚未云端同步。只有获授权的成员可以访问对应账本。",
+                    fontSize=12.sp,color=Muted
+                )
             }
         }
     }

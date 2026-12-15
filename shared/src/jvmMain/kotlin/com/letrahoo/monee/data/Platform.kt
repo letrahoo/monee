@@ -70,7 +70,7 @@ actual suspend fun chooseCSV(): PickedCSV? {
 
 internal actual fun isPlatformNetworkFailure(cause: Throwable): Boolean = false
 internal actual val loginClient:String = "desktop"
-internal actual fun loginProof():LoginProof {
+internal actual suspend fun loginProof():LoginProof {
     val bytes=ByteArray(32).also {java.security.SecureRandom().nextBytes(it)}
     val encoder=java.util.Base64.getUrlEncoder().withoutPadding()
     val verifier=encoder.encodeToString(bytes)
