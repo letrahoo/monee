@@ -2437,6 +2437,10 @@ components:
     LedgerInfo:
       type: object
       properties:
+        memberCount:
+          type: integer
+          minimum: 1
+          description: Accepted members, including the caller. Pending invitations are excluded.
         id:
           type: string
         name:
