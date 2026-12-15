@@ -6,9 +6,11 @@
 
 <p align="center"><strong>Know Your Money. Own Your Future.</strong></p>
 
-Monee 是一款本地优先的个人财务助手，目标是自动整理账单、解释财务变化，只在需要判断时提醒你。当前正在逐步实现 MVP。
+Monee 管理个人与家庭账本。新入口位于 Lework 内，使用原有 Google 或 GitHub 身份登录。Go 服务继续负责准入、成员权限、记账与统计。独立 Web 和 Mac 入口保留兼容。
 
-**换电脑或新会话接续：先读[开发交接](docs/HANDOFF.md)和[异地开发指南](docs/operations/development.md)。完整开发进度已同步到 `main`，换机直接克隆主干。**
+本阶段实现[内嵌登录交接](docs/architecture/unified-accounts-ledgers.md#lework-内嵌登录)。联调需要支持独立窗口的 Lework 移动端及 Levi 门户插件。快速记账和 Levi 授权查询仍在规划中。
+
+**换电脑或新会话接续：先读[开发交接](docs/HANDOFF.md)和[异地开发指南](docs/operations/development.md)。开发中的功能请一并核对关联 PR。**
 
 ## 产品方向
 

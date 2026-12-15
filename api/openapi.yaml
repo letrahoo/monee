@@ -755,9 +755,10 @@ paths:
                   enum:
                   - web
                   - desktop
+                  - lework
                 challenge:
                   type: string
-                  description: 'Required for desktop: base64url SHA-256 of a random
+                  description: 'Required for desktop and lework: base64url SHA-256 of a random
                     32-byte base64url verifier. Empty for web.'
                 intent:
                   type: string
@@ -776,6 +777,54 @@ paths:
         provider is not configured. Navigate the browser to the returned URL; no application
         session is returned here. Binding an already registered identity creates a
         pending merge that must be explicitly confirmed by the initiating session.
+        For lework, only login is supported. Requires the exact HTTPS Origin and no
+        active session. Sets a temporary Secure HttpOnly window cookie. Open the
+        returned URL in the system browser while keeping the initiating page alive.
+  "/api/v1/auth/lework/{action}":
+    post:
+      operationId: redeemOrCancelLeworkLogin
+      description: |
+        Requires the original HTTPS Origin, temporary window cookie and verifier.
+        Poll or cancel from the initiating page. Only complete sets an HttpOnly
+        application session. No token is returned in the response body.
+        Invalid, expired and already consumed attempts return 401.
+      security: []
+      parameters:
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [poll, cancel]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, verifier]
+              additionalProperties: false
+              properties:
+                id:
+                  type: string
+                  pattern: "^[A-Za-z0-9_-]{43}$"
+                verifier:
+                  type: string
+                  pattern: "^[A-Za-z0-9_-]{43}$"
+      responses:
+        '200':
+          description: Login state or cancellation confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [pending, complete, failed, cancelled]
+        default:
+          "$ref": "#/components/responses/Error"
   "/api/v1/auth/native/poll":
     post:
       operationId: nativeLoginResult

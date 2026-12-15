@@ -18,6 +18,7 @@ import (
 )
 
 type flow struct {
+	WindowDigest                                                                     string
 	ID, Ticket, State, Binding, Verifier, Nonce, Provider, Client, Challenge, Status string
 	Identity                                                                         Identity
 	Expires                                                                          time.Time
@@ -123,6 +124,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	s.registerAccount(mux)
 	mux.HandleFunc("POST /api/v1/auth/start", s.start)
 	mux.HandleFunc("POST /api/v1/auth/native/poll", s.poll)
+	mux.HandleFunc("POST /api/v1/auth/lework/{action}", s.leworkResult)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /auth/begin", s.begin)
 	mux.HandleFunc("GET /auth/callback/{provider}", s.callback)
@@ -173,11 +175,22 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 		errorResponse(w, 503, "provider_unconfigured", "此登录方式尚未配置，请联系超管")
 		return
 	}
-	if (input.Client != "web" && input.Client != "desktop") || (input.Client == "desktop" && !proofPattern.MatchString(input.Challenge)) || (input.Client == "web" && input.Challenge != "") {
+	portal := input.Client == "lework"
+	proofClient := input.Client == "desktop" || portal
+	if (!proofClient && input.Client != "web") || (proofClient && !proofPattern.MatchString(input.Challenge)) || (input.Client == "web" && input.Challenge != "") {
 		errorResponse(w, 422, "invalid", "登录客户端信息无效")
 		return
 	}
 	var linkUser, linkSession string
+	if portal {
+		if input.Intent == "link" {
+			errorResponse(w, 422, "invalid", "请在独立应用中管理登录方式")
+			return
+		}
+		if !s.leworkOrigin(w, r) {
+			return
+		}
+	}
 	if input.Intent != "" && input.Intent != "login" && input.Intent != "link" {
 		errorResponse(w, 422, "invalid", "无效操作")
 		return
@@ -204,6 +217,11 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	f := &flow{ID: randomToken(), Ticket: randomToken(), State: randomToken(), Verifier: randomToken(), Nonce: randomToken(), Provider: input.Provider, Client: input.Client, Challenge: input.Challenge, Status: "pending", Expires: time.Now().Add(10 * time.Minute)}
 	f.LinkUser = linkUser
 	f.LinkSession = linkSession
+	if portal {
+		secret := randomToken()
+		f.WindowDigest = digest(secret)
+		setWindowCookie(w, secret, 600)
+	}
 	s.flows[f.ID] = f
 	jsonResponse(w, 200, map[string]any{"id": f.ID, "url": s.baseURL + "/auth/begin?ticket=" + f.Ticket, "expiresIn": 600})
 }
@@ -266,32 +284,34 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	f := *found
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName(state), Value: "", Path: "/auth/callback/", HttpOnly: true, Secure: s.secureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1})
-	if r.URL.Query().Get("error") != "" {
+	fail := func(status string) {
 		s.failFlow(f.ID)
-		s.redirectResult(w, r, "cancelled")
+		if f.Client == "lework" {
+			status = "lework_" + status
+		}
+		s.redirectResult(w, r, status)
+	}
+	if r.URL.Query().Get("error") != "" {
+		fail("cancelled")
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" || len(code) > 4096 {
-		s.failFlow(f.ID)
-		s.redirectResult(w, r, "invalid")
+		fail("invalid")
 		return
 	}
 	identity, err := s.providers[f.Provider].Exchange(r.Context(), code, f.Verifier, f.Nonce)
 	if err != nil || identity.Provider != f.Provider {
-		s.failFlow(f.ID)
-		s.redirectResult(w, r, "failed")
+		fail("failed")
 		return
 	}
 	_, priorErr := s.store.AccountID(identity)
 	if priorErr != nil && !errors.Is(priorErr, sql.ErrNoRows) {
-		s.failFlow(f.ID)
-		s.redirectResult(w, r, "failed")
+		fail("failed")
 		return
 	}
 	if err = s.store.RememberIdentity(identity); err != nil {
-		s.failFlow(f.ID)
-		s.redirectResult(w, r, "failed")
+		fail("failed")
 		return
 	}
 	if f.LinkUser != "" {
@@ -326,14 +346,20 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.redirectResult(w, r, "linked")
 		return
 	}
-	if f.Client == "desktop" {
+	if f.Client == "desktop" || f.Client == "lework" {
 		s.mu.Lock()
-		if current, ok := s.flows[f.ID]; ok {
+		s.cleanupLocked()
+		current, ok := s.flows[f.ID]
+		if ok {
 			current.Status = "complete"
 			current.Identity = identity
 		}
 		s.mu.Unlock()
-		s.redirectResult(w, r, "desktop")
+		if !ok {
+			fail("invalid")
+			return
+		}
+		s.redirectResult(w, r, f.Client)
 		return
 	}
 	token, err := s.store.CreateSession(identity)
@@ -345,8 +371,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.flows, f.ID)
 	s.mu.Unlock()
-	// Keep credentials HttpOnly; production HTTPS additionally requires Secure cookies.
-	http.SetCookie(w, &http.Cookie{Name: s.sessionCookie(), Value: token, Path: "/api/", HttpOnly: true, Secure: s.secureCookies, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionLifetime.Seconds())})
+	s.setSessionCookie(w, token)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -495,11 +520,16 @@ func (s *Service) redirectResult(w http.ResponseWriter, r *http.Request, status 
 	http.Redirect(w, r, "/auth/result?status="+status, http.StatusSeeOther)
 }
 
-var resultPage = template.Must(template.New("result").Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Monee 登录</title><style>body{font-family:system-ui;background:#f6f7f2;color:#20372f;margin:0;padding:10vh 24px}main{max-width:520px;margin:auto;padding:32px;background:white;border-radius:20px}h1{color:#165b4a}a{color:#165b4a;display:inline-block;margin-top:16px}</style><main><h1>Monee</h1><h2>{{.Title}}</h2><p>{{.Message}}</p>{{if .Desktop}}<a href="monee://auth/complete">返回 Monee</a><p>如有提示，请选择打开 Monee。</p><p>若已退出应用，请重新登录。</p>{{end}}<a href="/">返回首页</a></main></html>`))
+var resultPage = template.Must(template.New("result").Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Monee 登录</title><style>body{font-family:system-ui;background:#f6f7f2;color:#20372f;margin:0;padding:10vh 24px}main{max-width:520px;margin:auto;padding:32px;background:white;border-radius:20px}h1{color:#165b4a}a{color:#165b4a;display:inline-block;margin-top:16px}</style><main><h1>Monee</h1><h2>{{.Title}}</h2><p>{{.Message}}</p>{{if .Desktop}}<a href="monee://auth/complete">返回 Monee</a><p>如有提示，请选择打开 Monee。</p><p>若已退出应用，请重新登录。</p>{{end}}{{if not .Lework}}<a href="/">返回首页</a>{{end}}</main></html>`))
 
 func (s *Service) result(w http.ResponseWriter, r *http.Request) {
 	title, message := "登录未完成", "登录请求已失效，请返回应用重新发起。"
-	switch r.URL.Query().Get("status") {
+	status := r.URL.Query().Get("status")
+	portal := status == "lework" || strings.HasPrefix(status, "lework_")
+	switch strings.TrimPrefix(status, "lework_") {
+	case "lework":
+		title = "已完成身份验证"
+		message = "请关闭此页，回到 Lework 中的 Monee 继续。"
 	case "linked":
 		title = "身份验证已完成"
 		message = "请返回应用查看绑定结果；已注册账号需要确认合并。"
@@ -514,7 +544,7 @@ func (s *Service) result(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	resultPage.Execute(w, map[string]any{"Title": title, "Message": message, "Desktop": r.URL.Query().Get("status") == "desktop"})
+	resultPage.Execute(w, map[string]any{"Title": title, "Message": message, "Desktop": status == "desktop", "Lework": portal})
 }
 func (s *Service) sessionCookie() string { return "monee_session_" + digest(s.baseURL)[:12] }
 

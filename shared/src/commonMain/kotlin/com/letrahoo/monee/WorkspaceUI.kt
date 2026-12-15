@@ -97,7 +97,7 @@ internal fun WorkspaceScreen(api:LedgerApi,user:AuthUser,authBusy:Boolean,authEr
     Row{TextButton(onClick={act{api.unlink(i);unlinkConfirm=null}},enabled=!busy){Text("确认解绑")};TextButton(onClick={unlinkConfirm=null}){Text("取消")}}
    }
    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-    listOf("github","google").filter{provider->account!=null&&account!!.identities.none{it.provider==provider}}.forEach{provider->OutlinedButton(onClick={act{api.login(provider,"link");notice="请完成身份验证，再返回查看绑定结果"}},enabled=!busy){Text("绑定 ${provider.displayProvider()}")}}
+    if(loginClient!="lework") listOf("github","google").filter{provider->account!=null&&account!!.identities.none{it.provider==provider}}.forEach{provider->OutlinedButton(onClick={act{api.login(provider,"link");notice="请完成身份验证，再返回查看绑定结果"}},enabled=!busy){Text("绑定 ${provider.displayProvider()}")}}
    }
    account?.pendingMerges?.forEach{merge->
     Text("${merge.provider.displayProvider()} · ${merge.username.ifBlank{merge.name}} 已注册为另一个账号。")
