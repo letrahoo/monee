@@ -146,6 +146,7 @@ internal fun WorkspaceScreen(api:LedgerApi,user:AuthUser,authBusy:Boolean,authEr
    }
    OutlinedTextField(inviteUser,{inviteUser=it},label={Text("对方的 Monee 账号 ID")},singleLine=true)
    Row{TextButton(onClick={inviteRole="viewer"}){Text(if(inviteRole=="viewer")"✓ 只读"else"只读")};TextButton(onClick={inviteRole="editor"}){Text(if(inviteRole=="editor")"✓ 可编辑"else"可编辑")}}
+   Text("对方接受后可以查看本账本已有的全部流水。",color=Muted,fontSize=13.sp)
    Button(onClick={act{api.invite(l.id,inviteUser.trim(),inviteRole);inviteUser="";notice="邀请已创建，等待对方接受"}},enabled=!busy&&inviteUser.isNotBlank()){Text("邀请加入")}
    TextButton(onClick={manage=null;removeConfirm=null}){Text("收起成员管理")}
    }

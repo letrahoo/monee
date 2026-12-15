@@ -72,7 +72,7 @@ data class LoginProof(val verifier:String,val challenge:String)
 @Serializable data class AccessAudit(val id:Long,val actor:String,val action:String,val entryId:String,val createdAt:String)
 @Serializable data class AccessHistory(val events:List<AccessAudit>)
 
-@Serializable data class LedgerInfo(val id:String,val name:String,val role:String,val version:Long)
+@Serializable data class LedgerInfo(val id:String,val name:String,val role:String,val version:Long,val memberCount:Int?=null)
 @Serializable data class LedgerList(val ledgers:List<LedgerInfo>)
 @Serializable data class NameInput(val name:String)
 @Serializable data class LedgerMember(val userId:String,val name:String,val role:String,val version:Long)

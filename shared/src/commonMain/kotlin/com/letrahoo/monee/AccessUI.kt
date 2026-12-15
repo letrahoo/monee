@@ -33,6 +33,8 @@ fun App() {
     val api=remember {LedgerApi()}
     val scope=rememberCoroutineScope()
     var auth by remember {mutableStateOf<AuthState?>(null)}
+    // Keep unconfirmed writes through a transient network error, never across identities.
+    val quickRequests = remember(auth?.user?.id, auth?.user?.allowed) { QuickRequests() }
     var connectionError by remember {mutableStateOf<String?>(null)}
     var actionError by remember {mutableStateOf<String?>(null)}
     var refresh by remember {mutableStateOf(0)}
@@ -84,7 +86,11 @@ fun App() {
         if(user?.allowed==true&&connectionError==null) {
             key(user.id) {
                 if(managing&&user.role=="superadmin") AccessManagement(api,user,busy,actionError,onBack={managing=false},onLogout=::logout,onAccessLost=::accessLost)
-                else WorkspaceScreen(api,user,busy,actionError,onLogout=::logout,onManage={managing=true},onAccessLost=::accessLost)
+                else if (loginClient == "lework" || preferFamilyView()) {
+                    FamilyWorkspace(api, user, quickRequests, busy, actionError, ::logout, ::accessLost) {
+                        WorkspaceScreen(api,user,busy,actionError,onLogout=::logout,onManage={managing=true},onAccessLost=::accessLost)
+                    }
+                } else WorkspaceScreen(api,user,busy,actionError,onLogout=::logout,onManage={managing=true},onAccessLost=::accessLost)
             }
         } else {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background).verticalScroll(rememberScrollState()).padding(24.dp),

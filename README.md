@@ -65,6 +65,10 @@ Web 需要支持 WebAssembly GC 的现代浏览器。完整中文字体随应用
 
 共享界面位于 `shared/src/commonMain`，平台入口为 `desktopApp` 和 `webApp`。技术边界和验证结果见 [KMP 体验验证](docs/architecture/kmp-validation.md)。
 
+## 家庭记账联调
+
+执行 `./scripts/preview-family.sh`，在本机打开 [模拟登录](http://127.0.0.1:4176/preview)。使用独立浏览器环境同时体验不同角色，详见[家庭邀请和快速记账验收](docs/operations/family-preview.md)。预览只在测试进程启动，使用临时账本。
+
 ## 文档与品牌资源
 
 - [开发交接](docs/HANDOFF.md)：方案、产品原则、完成状态、验证缺口和下一步。

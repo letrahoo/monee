@@ -104,10 +104,11 @@ func (s *Store) Scoped(user, id string) (*Store, error) {
 }
 
 type LedgerInfo struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Role    string `json:"role"`
-	Version int64  `json:"version"`
+	MemberCount int    `json:"memberCount"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Role        string `json:"role"`
+	Version     int64  `json:"version"`
 }
 type Member struct {
 	UserID  string `json:"userId"`
@@ -129,7 +130,7 @@ func (s *Store) ListLedgers(user string) ([]LedgerInfo, error) {
 	if err := admitted(s.db, user); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query("SELECT l.id,l.name,m.role,l.version FROM ledgers l JOIN ledger_members m ON m.ledger_id=l.id WHERE m.user_id=? ORDER BY l.created_at,l.id", user)
+	rows, err := s.db.Query("SELECT l.id,l.name,m.role,l.version,(SELECT COUNT(*) FROM ledger_members x WHERE x.ledger_id=l.id) FROM ledgers l JOIN ledger_members m ON m.ledger_id=l.id WHERE m.user_id=? ORDER BY l.created_at,l.id", user)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +138,7 @@ func (s *Store) ListLedgers(user string) ([]LedgerInfo, error) {
 	result := []LedgerInfo{}
 	for rows.Next() {
 		var l LedgerInfo
-		if err = rows.Scan(&l.ID, &l.Name, &l.Role, &l.Version); err != nil {
+		if err = rows.Scan(&l.ID, &l.Name, &l.Role, &l.Version, &l.MemberCount); err != nil {
 			return nil, err
 		}
 		result = append(result, l)
@@ -148,7 +149,7 @@ func validName(name string) bool {
 	return strings.TrimSpace(name) != "" && len([]rune(name)) <= 80 && !strings.ContainsAny(name, "\x00\r\n")
 }
 func (s *Store) CreateLedger(user, name string) (LedgerInfo, error) {
-	l := LedgerInfo{ID: newID(), Name: strings.TrimSpace(name), Role: "owner"}
+	l := LedgerInfo{MemberCount: 1, ID: newID(), Name: strings.TrimSpace(name), Role: "owner"}
 	if !validName(l.Name) {
 		return l, problem("invalid", "账本名称须为 1–80 字")
 	}
